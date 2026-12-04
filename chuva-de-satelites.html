@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>☄️ Chuva de Satélites GNSS</title>
+<style>
+  :root{--bg:#050816;--txt:#e6ecff;--mut:#8a96c9;--ok:#2ee59d;--bad:#ff5470;--acc:#5ab0ff;--gold:#ffd54a}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+  #app{display:flex;flex-direction:column;height:100vh;max-width:1000px;margin:0 auto;padding:10px}
+  .hud{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px 10px;font-weight:700;flex-wrap:wrap}
+  .hud .t{color:var(--mut);font-size:.8rem;text-transform:uppercase;letter-spacing:1px;display:block}
+  .hud .v{font-size:1.25rem}
+  .hud .combo{color:var(--gold)}
+  .iconbtn{cursor:pointer;background:#141c40;border:1px solid #2a3770;color:var(--txt);border-radius:8px;padding:6px 10px;font-size:1rem}
+  #stage{position:relative;flex:1;min-height:250px;border-radius:14px;overflow:hidden;border:1px solid #1f2a5c}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .opts{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px}
+  @media (max-width:700px){.opts{grid-template-columns:repeat(3,1fr)}}
+  .opt{cursor:pointer;position:relative;padding:12px 4px 10px;border-radius:12px;border:2px solid #24306a;background:#111a3d;color:var(--txt);
+       font-weight:800;font-size:.95rem;transition:transform .08s,filter .15s,opacity .3s;text-align:center;user-select:none}
+  .opt .pfx{display:block;font-size:1.6rem;font-family:monospace;line-height:1}
+  .opt small{display:block;font-weight:500;color:var(--mut);font-size:.7rem;margin-top:3px}
+  .opt kbd{position:absolute;top:4px;left:6px;font-size:.65rem;color:var(--mut)}
+  .opt:active{transform:scale(.95)}
+  .opt.locked{opacity:.25;pointer-events:none}
+  .opt.flashok{filter:brightness(1.8)}
+  .opt.flashbad{background:#4a0f20;border-color:var(--bad)}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#050816dd;backdrop-filter:blur(4px);z-index:5;padding:16px;overflow:auto}
+  .overlay.hidden{display:none}
+  .box{max-width:620px;width:100%;text-align:center}
+  .box h1{font-size:2.2rem;margin:0 0 6px}
+  .box h1 span{background:linear-gradient(90deg,#3b82f6,#facc15,#ef4444);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .box p{color:var(--mut);line-height:1.5}
+  .btn{cursor:pointer;margin:8px 4px;padding:13px 26px;border:0;border-radius:10px;background:var(--acc);color:#04102a;font-weight:900;font-size:1.05rem}
+  .btn.sec{background:#1c2550;color:var(--txt)}
+  .rules{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left;font-size:.85rem;margin:14px 0}
+  .rules div{background:#0f173a;border-radius:10px;padding:9px 11px;border:1px solid #1f2a5c}
+  .stats{width:100%;border-collapse:collapse;margin:12px 0;font-size:.9rem}
+  .stats td,.stats th{padding:6px;border-bottom:1px solid #1f2a5c}
+  .stats th{color:var(--mut);font-weight:600}
+  .big{font-size:3rem;font-weight:900;margin:4px 0}
+  .pill{display:inline-block;padding:3px 9px;border-radius:20px;background:#1c2550;margin:2px;font-size:.8rem}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <div><span class="t">Vidas</span><span class="v" id="hLives">❤️❤️❤️</span></div>
+    <div><span class="t">Nível</span><span class="v" id="hLevel">1</span></div>
+    <div><span class="t">Combo</span><span class="v combo" id="hCombo">x1</span></div>
+    <div><span class="t">Pontos</span><span class="v" id="hScore">0</span></div>
+    <div><button class="iconbtn" id="bMute" title="Som (M)">🔊</button> <button class="iconbtn" id="bPause" title="Pausar (P)">⏸️</button></div>
+  </div>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+
+    <div class="overlay" id="ovStart">
+      <div class="box">
+        <h1>☄️ Chuva de <span>Satélites GNSS</span></h1>
+        <p>Satélites estão caindo sobre sua antena! Identifique a <b>constelação</b> de cada um antes que ele atinja o solo.</p>
+        <div class="rules">
+          <div>🎯 O alvo é o satélite <b>mais baixo</b> (ou clique em um para mirar nele)</div>
+          <div>⌨️ Responda com as teclas <b>1–6</b> ou os botões</div>
+          <div>🏷️ Leia o <b>ID RINEX</b>: G, R, E, C, J, I + número PRN</div>
+          <div>🧩 A partir do nível 6 surgem <b>pistas técnicas</b> (sinais, datum, serviços)</div>
+          <div>🔥 Acertos seguidos aumentam o <b>combo</b> (até x5)</div>
+          <div>⭐ Dourado = pontos x3 · 💚 = +1 vida · ❄️ = câmera lenta</div>
+        </div>
+        <p>Novas constelações são liberadas conforme você sobe de nível.</p>
+        <button class="btn" onclick="startGame()">▶ Iniciar</button>
+        <p style="font-size:.85rem">Recorde: <b id="sBest">0</b></p>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="ovPause">
+      <div class="box"><h1>⏸️ Pausado</h1><p>Pressione P ou o botão para continuar.</p>
+        <button class="btn" onclick="togglePause()">Continuar</button><button class="btn sec" onclick="quitToMenu()">Menu</button></div>
+    </div>
+
+    <div class="overlay hidden" id="ovEnd">
+      <div class="box">
+        <h1>📡 Sinal perdido!</h1>
+        <div class="big" id="eScore">0</div>
+        <div id="eRec"></div>
+        <p id="eSummary"></p>
+        <table class="stats" id="eTable"></table>
+        <div id="eConf"></div>
+        <button class="btn" onclick="startGame()">🔁 Jogar de novo</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="opts" id="opts"></div>
+</div>
+
+<script>
+// ========== DADOS ==========
+const C = {
+  GPS:{name:'GPS',     sub:'EUA',    color:'#3b82f6', p:'G', prn:[1,32], unlock:1},
+  GLO:{name:'GLONASS', sub:'Rússia', color:'#ef4444', p:'R', prn:[1,27], unlock:1},
+  GAL:{name:'Galileo', sub:'UE',     color:'#facc15', p:'E', prn:[1,36], unlock:1},
+  BDS:{name:'BeiDou',  sub:'China',  color:'#f97316', p:'C', prn:[1,63], unlock:2},
+  QZS:{name:'QZSS',    sub:'Japão',  color:'#ec4899', p:'J', prn:[1,7],  unlock:4},
+  NAV:{name:'NavIC',   sub:'Índia',  color:'#22c55e', p:'I', prn:[1,9],  unlock:5},
+};
+const KEYS = Object.keys(C);
+// Pistas técnicas (aparecem a partir do nível 6)
+const CLUES = {
+  GPS:['P(Y)','Código M','WGS 84','Navstar','L2 1227,60','GPST','Bloco III'],
+  GLO:['FDMA','G1 1602','PZ-90','L3OC','G2 1246','Uragan-K','64,8°'],
+  GAL:['E6 1278,75','AltBOC','OSNMA','HAS','GST','GTRF','Maser H'],
+  BDS:['B1I','B3I','CGCS2000','BDT','PPP-B2b','SMS','B1C'],
+  QZS:['L6 CLAS','Michibiki','Órbita QZO','DC Report','L6 MADOCA'],
+  NAV:['Banda S','IRNSS','ISRO','S 2492','L5 + S'],
+};
+const HITS_PER_LEVEL = 8, CLUE_LEVEL = 6;
+
+// ========== ESTADO ==========
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W=0,H=0,DPR=1;
+const G = {};
+let muted = localStorage.gnssMute==='1', actx;
+
+function resize(){
+  const r=$('stage').getBoundingClientRect(); DPR=Math.min(2,devicePixelRatio||1);
+  W=r.width; H=r.height; cv.width=W*DPR; cv.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize',resize); resize();
+
+const BG_STARS = Array.from({length:120},()=>({x:Math.random(),y:Math.random()*.85,r:Math.random()*1.4+.2,p:Math.random()*6}));
+
+// ========== SOM ==========
+function beep(f=600,d=.12,type='sine',v=.07,delay=0){
+  if(muted) return;
+  try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    const t=actx.currentTime+delay, o=actx.createOscillator(), g=actx.createGain();
+    o.type=type; o.frequency.setValueAtTime(f,t);
+    g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t+d);
+  }catch(e){}
+}
+const sGood = c => { const b=660+Math.min(c,10)*60; beep(b,.07,'triangle'); beep(b*1.5,.1,'triangle',.06,.06); };
+const sBad  = () => beep(150,.3,'sawtooth',.06);
+const sLevel= () => [523,659,784,1046].forEach((f,i)=>beep(f,.15,'square',.04,i*.09));
+const sPower= () => [880,1175,1568].forEach((f,i)=>beep(f,.12,'sine',.07,i*.07));
+$('bMute').onclick=()=>{muted=!muted;localStorage.gnssMute=muted?'1':'0';$('bMute').textContent=muted?'🔇':'🔊'};
+$('bMute').textContent=muted?'🔇':'🔊';
+
+// ========== BOTÕES ==========
+function buildOpts(){
+  $('opts').innerHTML = KEYS.map((k,i)=>`<button class="opt" data-k="${k}" style="border-bottom:4px solid ${C[k].color}">
+    <kbd>${i+1}</kbd><span class="pfx" style="color:${C[k].color}">${C[k].p}</span>${C[k].name}<small>${C[k].sub}</small></button>`).join('');
+  document.querySelectorAll('.opt').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();answer(b.dataset.k)}));
+}
+function refreshLocks(){ document.querySelectorAll('.opt').forEach(b=>b.classList.toggle('locked', !unlocked(b.dataset.k))); }
+function unlocked(k){ return G.level>=C[k].unlock; }
+function flashBtn(k,cls){ const b=document.querySelector(`.opt[data-k="${k}"]`); if(!b)return; b.classList.add(cls); setTimeout(()=>b.classList.remove(cls),220); }
+
+// ========== JOGO ==========
+function startGame(){
+  Object.assign(G,{sats:[],parts:[],texts:[],score:0,lives:3,level:1,hits:0,combo:0,bestCombo:0,
+    spawnT:1,run:true,paused:false,last:performance.now(),flash:0,shake:0,slow:0,lock:0,manual:null,
+    banner:null,stats:{},conf:{},answers:0,correct:0,time:0});
+  KEYS.forEach(k=>G.stats[k]={ok:0,miss:0,wrong:0});
+  ['ovStart','ovEnd','ovPause'].forEach(o=>$(o).classList.add('hidden'));
+  refreshLocks(); hud();
+  showBanner('Nível 1','GPS (G) · GLONASS (R) · Galileo (E)');
+  requestAnimationFrame(loop);
+}
+function quitToMenu(){ G.run=false; $('ovPause').classList.add('hidden'); $('ovStart').classList.remove('hidden'); $('sBest').textContent=localStorage.gnssBest||0; }
+function togglePause(){
+  if(!G.run) return; G.paused=!G.paused;
+  $('ovPause').classList.toggle('hidden',!G.paused); $('bPause').textContent=G.paused?'▶️':'⏸️';
+  if(!G.paused){ G.last=performance.now(); requestAnimationFrame(loop); }
+}
+$('bPause').onclick=togglePause;
+
+function mult(){ return 1+Math.min(4,Math.floor(G.combo/5)); }
+function hud(){
+  $('hLives').textContent = G.lives>0 ? '❤️'.repeat(G.lives) : '💀';
+  $('hLevel').textContent = G.level; $('hScore').textContent = G.score;
+  $('hCombo').textContent = 'x'+mult()+(G.combo?` (${G.combo})`:'');
+}
+function showBanner(t,s){ G.banner={t,s,life:2.6}; }
+
+function spawn(){
+  const pool = KEYS.filter(unlocked);
+  // constelação recém-liberada aparece mais
+  const newest = pool.filter(k=>C[k].unlock===G.level && G.level>1);
+  const k = (newest.length && Math.random()<.35) ? newest[0] : pool[Math.random()*pool.length|0];
+  const c = C[k];
+  const clueChance = G.level>=CLUE_LEVEL ? Math.min(.55,.2+(G.level-CLUE_LEVEL)*.07) : 0;
+  let label, isClue=false;
+  if(Math.random()<clueChance){ const a=CLUES[k]; label=a[Math.random()*a.length|0]; isClue=true; }
+  else label = c.p + String(c.prn[0]+(Math.random()*(c.prn[1]-c.prn[0]+1)|0)).padStart(2,'0');
+  let type='normal'; const r=Math.random();
+  if(r<.06) type='gold'; else if(r<.10 && G.lives<5) type='life'; else if(r<.135 && G.level>=3) type='slow';
+  const base = 22 + G.level*7;
+  G.sats.push({k,label,isClue,type,x:50+Math.random()*(W-100),y:-30,v:base+Math.random()*base*.35,
+    wob:Math.random()*6,born:G.time});
+}
+
+function target(){
+  if(G.manual && G.sats.includes(G.manual)) return G.manual;
+  G.manual=null;
+  return G.sats.reduce((m,s)=>!m||s.y>m.y?s:m,null);
+}
+
+function answer(k){
+  if(!G.run||G.paused||G.lock>0||!unlocked(k)) return;
+  const t=target(); if(!t) return;
+  G.answers++;
+  if(t.k===k){
+    G.correct++; G.combo++; G.bestCombo=Math.max(G.bestCombo,G.combo); G.stats[k].ok++;
+    let pts = (10 + Math.round((1 - t.y/H)*20)) * G.level;
+    if(t.isClue) pts*=2;
+    if(t.type==='gold') pts*=3;
+    pts*=mult();
+    G.score+=pts; G.hits++;
+    floatText(t.x,t.y-20,'+'+pts, t.type==='gold'?'#ffd54a':C[k].color);
+    if(t.type==='life'){ G.lives=Math.min(5,G.lives+1); floatText(t.x,t.y-44,'+1 ❤️','#2ee59d'); sPower(); }
+    else if(t.type==='slow'){ G.slow=5; floatText(t.x,t.y-44,'❄️ Lento!','#9be7ff'); sPower(); }
+    else sGood(G.combo);
+    if(G.combo>0 && G.combo%5===0 && G.combo<=20) floatText(W/2,H*.35,`COMBO x${mult()}!`,'#ffd54a',28);
+    boom(t.x,t.y,C[k].color,26); flashBtn(k,'flashok');
+    G.sats.splice(G.sats.indexOf(t),1);
+    if(G.hits%HITS_PER_LEVEL===0) levelUp();
+  } else {
+    G.stats[t.k].wrong++; const key=`${C[t.k].p}→${C[k].p}`; G.conf[key]=(G.conf[key]||0)+1;
+    G.combo=0; loseLife(); G.lock=.35; flashBtn(k,'flashbad');
+    floatText(t.x,t.y-22,`Era ${C[t.k].name}!`,'#ff5470',16);
+    t.v*=1.15;
+  }
+  hud();
+}
+
+function levelUp(){
+  G.level++; sLevel();
+  const nu = KEYS.filter(k=>C[k].unlock===G.level);
+  if(nu.length) showBanner(`Nível ${G.level}`, `Nova constelação: ${C[nu[0]].name} — prefixo "${C[nu[0]].p}"`);
+  else if(G.level===CLUE_LEVEL) showBanner(`Nível ${G.level}`,'🧩 Pistas técnicas liberadas! Valem pontos x2');
+  else showBanner(`Nível ${G.level}`,'Os satélites estão mais rápidos!');
+  refreshLocks();
+}
+function loseLife(){
+  G.lives--; G.flash=1; G.shake=.3; sBad(); hud();
+  if(G.lives<=0) gameOver();
+}
+function gameOver(){
+  G.run=false;
+  setTimeout(showEnd,900);
+}
+function showEnd(){
+  const best=+localStorage.gnssBest||0, rec=G.score>best;
+  if(rec) localStorage.gnssBest=G.score;
+  $('eScore').textContent=G.score+' pts';
+  $('eRec').innerHTML = rec ? '<span class="pill" style="background:#3b2e05;color:#ffd54a">🏆 Novo recorde!</span>' : `<span class="pill">Recorde: ${best}</span>`;
+  const acc = G.answers? Math.round(G.correct/G.answers*100):0;
+  $('eSummary').innerHTML = `Nível <b>${G.level}</b> · <b>${G.hits}</b> satélites identificados · Precisão <b>${acc}%</b> · Maior combo <b>${G.bestCombo}</b><br>${rank()}`;
+  const rows = KEYS.filter(k=>G.stats[k].ok+G.stats[k].miss+G.stats[k].wrong>0).map(k=>{
+    const s=G.stats[k], tot=s.ok+s.miss+s.wrong;
+    return `<tr><td style="color:${C[k].color};text-align:left"><b>${C[k].p}</b> ${C[k].name}</td><td>✅ ${s.ok}</td><td>❌ ${s.wrong}</td><td>💥 ${s.miss}</td><td>${Math.round(s.ok/tot*100)}%</td></tr>`;}).join('');
+  $('eTable').innerHTML = rows ? `<tr><th style="text-align:left">Constelação</th><th>Acertos</th><th>Erros</th><th>Caíram</th><th>%</th></tr>${rows}` : '';
+  const conf = Object.entries(G.conf).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  $('eConf').innerHTML = conf.length ? '<p style="margin:4px 0">Confusões mais comuns:</p>'+conf.map(([k,n])=>`<span class="pill">${k} ×${n}</span>`).join('') : '';
+  $('ovEnd').classList.remove('hidden');
+}
+function rank(){
+  const h=G.hits;
+  return h>=60?'🏆 Receptor geodésico multi-GNSS de elite!':h>=40?'🛰️ Fix RTK! Você domina as constelações.':
+         h>=24?'📡 Solução DGNSS — muito bom!':h>=10?'📶 Fix 3D, mas dá pra melhorar.':'🔎 Ainda procurando satélites… lembre: G R E C J I!';
+}
+
+// ========== EFEITOS ==========
+function boom(x,y,col,n){ for(let i=0;i<n;i++){const a=Math.random()*6.28,s=40+Math.random()*170;G.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,col});} }
+function floatText(x,y,t,col,size=18){ G.texts.push({x,y,t,col,size,l:1.2}); }
+
+// clique/toque no satélite para mirar
+cv.addEventListener('pointerdown',e=>{
+  if(!G.run||G.paused) return;
+  const r=cv.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+  let best=null,bd=50;
+  for(const s of G.sats){ const d=Math.hypot(s.x-x,s.y-y); if(d<bd){bd=d;best=s;} }
+  if(best){ G.manual=best; beep(1200,.04,'sine',.04); }
+});
+
+// ========== DESENHO ==========
+function drawSat(s,isT){
+  const t=G.time;
+  ctx.save(); ctx.translate(s.x,s.y);
+  if(isT){
+    ctx.strokeStyle='#ffffff'; ctx.lineWidth=2; ctx.setLineDash([5,5]); ctx.lineDashOffset=-t*30;
+    ctx.beginPath(); ctx.arc(0,0,36,0,6.28); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if(s.type!=='normal'){
+    const col={gold:'#ffd54a',life:'#2ee59d',slow:'#9be7ff'}[s.type];
+    const g=ctx.createRadialGradient(0,0,4,0,0,34); g.addColorStop(0,col+'aa'); g.addColorStop(1,col+'00');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(0,0,34,0,6.28); ctx.fill();
+  }
+  ctx.rotate(Math.sin(s.wob+t*1.5)*.18);
+  // painéis solares
+  ctx.fillStyle='#1d3c8a'; ctx.strokeStyle='#7fb0ff'; ctx.lineWidth=1;
+  for(const dx of [-34,13]){ ctx.fillRect(dx,-7,21,14); ctx.strokeRect(dx,-7,21,14);
+    ctx.beginPath(); ctx.moveTo(dx+7,-7); ctx.lineTo(dx+7,7); ctx.moveTo(dx+14,-7); ctx.lineTo(dx+14,7); ctx.stroke(); }
+  ctx.fillStyle='#8f9bb8'; ctx.fillRect(-13,-1,26,2);
+  ctx.fillStyle=s.type==='gold'?'#ffd54a':'#d4dbea'; ctx.fillRect(-11,-11,22,22);
+  ctx.fillStyle='#9aa6c2'; ctx.fillRect(-11,8,22,3);
+  // antena
+  ctx.strokeStyle='#d4dbea'; ctx.beginPath(); ctx.moveTo(0,11); ctx.lineTo(0,16); ctx.stroke();
+  ctx.restore();
+  // ícone especial
+  if(s.type!=='normal'){ ctx.font='15px system-ui'; ctx.textAlign='center'; ctx.fillText({gold:'⭐',life:'💚',slow:'❄️'}[s.type],s.x,s.y-20); }
+  // rótulo
+  ctx.font = s.isClue ? 'bold 13px system-ui' : 'bold 16px monospace';
+  ctx.textAlign='center';
+  const tw=ctx.measureText(s.label).width+12, ly=s.y+34;
+  ctx.fillStyle = s.isClue ? '#3a1d6ecc' : '#0b1230cc';
+  ctx.strokeStyle = isT ? '#ffffff' : (s.isClue ? '#a77bff' : '#33407a');
+  roundRect(s.x-tw/2,ly-14,tw,20,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = isT ? '#ffffff' : '#c8d2ff'; ctx.fillText(s.label,s.x,ly+1);
+}
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function drawScene(){
+  const groundY=H*.88;
+  // céu
+  const sky=ctx.createLinearGradient(0,0,0,groundY); sky.addColorStop(0,'#03050f'); sky.addColorStop(1, G.slow>0?'#0d3350':'#0e1a4a');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+  for(const s of BG_STARS){ ctx.globalAlpha=.3+.7*Math.abs(Math.sin(s.p+G.time*.8)); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(s.x*W,s.y*H,s.r,0,6.28); ctx.fill(); }
+  ctx.globalAlpha=1;
+  // anéis de elevação (estilo skyplot)
+  ctx.strokeStyle='#5ab0ff14'; ctx.lineWidth=1;
+  for(let r=1;r<=3;r++){ ctx.beginPath(); ctx.arc(W/2,groundY,r*H*.28,Math.PI,0); ctx.stroke(); }
+  // solo
+  const gr=ctx.createLinearGradient(0,groundY,0,H); gr.addColorStop(0,'#173b2b'); gr.addColorStop(1,'#0a1f16');
+  ctx.fillStyle=gr; ctx.fillRect(0,groundY,W,H-groundY);
+  ctx.fillStyle='#2ee59d55'; ctx.fillRect(0,groundY,W,2);
+  // antena receptora
+  const ax=W/2, ay=groundY;
+  ctx.fillStyle='#4a5a85'; ctx.fillRect(ax-14,ay-6,28,6);
+  ctx.strokeStyle='#b5c3e6'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(ax,ay-6); ctx.lineTo(ax,ay-26); ctx.stroke();
+  ctx.fillStyle='#e6ecff'; ctx.beginPath(); ctx.ellipse(ax,ay-30,24,8,0,0,6.28); ctx.fill();
+  ctx.fillStyle='#ffd54a'; ctx.beginPath(); ctx.arc(ax,ay-34,3,0,6.28); ctx.fill();
+  return {ax,ay:ay-34,groundY};
+}
+
+// ========== LOOP ==========
+function loop(now){
+  if(G.paused) return;
+  let dt=Math.min(.05,(now-G.last)/1000); G.last=now;
+  const live = G.run;
+  if(live){
+    G.time+=dt; G.lock=Math.max(0,G.lock-dt); G.slow=Math.max(0,G.slow-dt);
+    const sdt = G.slow>0 ? dt*.4 : dt;
+    G.spawnT-=sdt;
+    if(G.spawnT<=0){ spawn(); G.spawnT=Math.max(.6, 2.3 - G.level*.16) * (.8+Math.random()*.4); }
+  }
+  const sdt = G.slow>0 ? dt*.4 : dt;
+  if(G.shake>0) G.shake-=dt;
+  ctx.save();
+  if(G.shake>0) ctx.translate((Math.random()-.5)*10,(Math.random()-.5)*10);
+  const {ax,ay,groundY}=drawScene();
+
+  if(live){
+    for(const s of G.sats) s.y+=s.v*sdt;
+    for(const s of G.sats.slice()){
+      if(s.y>groundY-18){
+        G.sats.splice(G.sats.indexOf(s),1); G.stats[s.k].miss++; G.combo=0;
+        boom(s.x,groundY-10,'#ff5470',30); floatText(s.x,groundY-40,`${C[s.k].name}!`,'#ff5470',16);
+        loseLife(); if(!G.run) break;
+      }
+    }
+  }
+  const t=target();
+  if(t && live){
+    // linha de rastreio do sinal
+    ctx.strokeStyle=C[t.k].color+'00'; const gl=ctx.createLinearGradient(ax,ay,t.x,t.y);
+    gl.addColorStop(0,'#5ab0ff66'); gl.addColorStop(1,'#ffffffaa'); ctx.strokeStyle=gl; ctx.lineWidth=1.5;
+    ctx.setLineDash([3,6]); ctx.lineDashOffset=G.time*40; ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(t.x,t.y+16); ctx.stroke(); ctx.setLineDash([]);
+  }
+  for(const s of G.sats) if(s!==t) drawSat(s,false);
+  if(t) drawSat(t,true);
+
+  // partículas
+  for(const p of G.parts){ p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=160*dt; p.l-=dt*1.3;
+    ctx.globalAlpha=Math.max(0,p.l); ctx.fillStyle=p.col; ctx.fillRect(p.x,p.y,3,3); }
+  G.parts=G.parts.filter(p=>p.l>0);
+  // textos flutuantes
+  for(const f of G.texts){ f.y-=40*dt; f.l-=dt; ctx.globalAlpha=Math.max(0,Math.min(1,f.l));
+    ctx.font=`900 ${f.size}px system-ui`; ctx.textAlign='center'; ctx.fillStyle=f.col; ctx.fillText(f.t,f.x,f.y); }
+  G.texts=G.texts.filter(f=>f.l>0); ctx.globalAlpha=1;
+  ctx.restore();
+
+  // banner de nível
+  if(G.banner){ const b=G.banner; b.life-=dt; const a=Math.min(1,b.life,2.6-b.life+.0001)*1;
+    ctx.globalAlpha=Math.max(0,Math.min(1,a*2)); ctx.fillStyle='#050816cc'; ctx.fillRect(0,H*.32,W,80);
+    ctx.textAlign='center'; ctx.fillStyle='#fff'; ctx.font='900 30px system-ui'; ctx.fillText(b.t,W/2,H*.32+36);
+    ctx.fillStyle='#9fb3e0'; ctx.font='600 15px system-ui'; ctx.fillText(b.s,W/2,H*.32+62);
+    ctx.globalAlpha=1; if(b.life<=0) G.banner=null; }
+  // câmera lenta
+  if(G.slow>0){ ctx.fillStyle='#9be7ff'; ctx.font='700 14px system-ui'; ctx.textAlign='left'; ctx.fillText(`❄️ ${G.slow.toFixed(1)}s`,12,22); }
+  // bloqueio após erro
+  if(G.lock>0){ ctx.fillStyle=`rgba(255,84,112,${G.lock*.5})`; ctx.fillRect(0,0,W,H); }
+  if(G.flash>0){ ctx.fillStyle=`rgba(255,60,90,${G.flash*.3})`; ctx.fillRect(0,0,W,H); G.flash-=dt*2.5; }
+  if(!live){ ctx.fillStyle='#fff'; ctx.font='900 38px system-ui'; ctx.textAlign='center'; ctx.fillText('SINAL PERDIDO',W/2,H/2); }
+
+  if(live || G.parts.length || G.texts.length) requestAnimationFrame(loop);
+}
+
+// ========== TECLADO ==========
+addEventListener('keydown',e=>{
+  const n=parseInt(e.key);
+  if(n>=1&&n<=6){ answer(KEYS[n-1]); return; }
+  const k=e.key.toLowerCase();
+  // também aceita digitar o próprio prefixo (g r e c j i)
+  const byP=KEYS.find(x=>C[x].p.toLowerCase()===k);
+  if(byP){ answer(byP); return; }
+  if(k==='p'||k==='escape') togglePause();
+  if(k==='m') $('bMute').click();
+  if((k==='enter'||k===' ') && (!$('ovStart').classList.contains('hidden')||!$('ovEnd').classList.contains('hidden'))){ e.preventDefault(); startGame(); }
+});
+
+// ========== INIT ==========
+buildOpts();
+G.level=1; refreshLocks();
+$('sBest').textContent=localStorage.gnssBest||0;
+G.time=0; G.sats=[]; G.parts=[]; G.texts=[]; G.slow=0;
+drawScene();
+</script>
+</body>
+</html>
